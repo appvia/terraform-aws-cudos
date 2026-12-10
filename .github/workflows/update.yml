@@ -21,7 +21,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Copying Upstream Files
-        uses: appvia/appvia-cicd-workflows/.github/actions/template-update@be14050344caa4d28d539a84ce4e70980654ddcd # main
+        uses: appvia/appvia-cicd-workflows/.github/actions/template-update@12ee437a776b7193fd88a039a9f393423bd7d909 # main
         with:
           branch-name: cudos-template-update
           pull-request-title: CUDOS Template Update
