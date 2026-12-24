@@ -1,6 +1,6 @@
 # https://github.com/awslabs/cid-data-collection-framework/blob/main/data-collection/deploy/deploy-data-collection.yaml
 AWSTemplateFormatVersion: '2010-09-09'
-Description: CID Data Collection Stack v3.14.12 - AWS Solution SO9011
+Description: CID Data Collection Stack v3.14.13 - AWS Solution SO9011
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
@@ -47,7 +47,7 @@ Metadata:
           - IncludeBedrockModule
           - IncludeReferenceModule
           - IncludeRDSModule
-          - IncludeDevOpsAgentModule
+          - IncludeOpsAgentModule
       - Label:
           default: 'EUC (End User Compute) Module Configuration'
         Parameters:
@@ -56,14 +56,15 @@ Metadata:
           default: 'Kiro User Activity Module Configuration'
         Parameters:
           - KiroSourceBuckets
+          - KiroSourceBucketsKmsKeyArns
       - Label:
           default: 'Amazon Bedrock Module Configuration'
         Parameters:
           - BedrockSourceBuckets
       - Label:
-          default: 'DevOps Agent Module Configuration'
+          default: 'Ops Agent Module Configuration'
         Parameters:
-          - DevOpsAgentIncludeMessageText
+          - OpsAgentIncludeMessageText
     ParameterLabels:
       DestinationBucket:
         default: 'Destination S3 bucket prefix'
@@ -135,18 +136,20 @@ Metadata:
         default: 'Include Marketplace Data Collection Module'
       IncludeRDSModule:
         default: 'Include RDS Data Collection Module'
-      IncludeDevOpsAgentModule:
-        default: 'Include DevOps Agent Data Collection Module'
+      IncludeOpsAgentModule:
+        default: 'Include Ops Agent Data Collection Module'
       IncludeKiroUserActivityModule:
         default: 'Include Kiro User Activity Data Collection Module'
       KiroSourceBuckets:
         default: 'Kiro Source Bucket Names (comma-separated)'
+      KiroSourceBucketsKmsKeyArns:
+        default: 'Kiro Source Bucket KMS Key ARNs (only if SSE-KMS encrypted)'
       IncludeBedrockModule:
         default: 'Include Amazon Bedrock Data Collection Module'
       BedrockSourceBuckets:
         default: 'Bedrock Source Locations (comma-separated)'
-      DevOpsAgentIncludeMessageText:
-        default: 'DevOps Agent: store message and finding text'
+      OpsAgentIncludeMessageText:
+        default: 'Ops Agent: store message and finding text'
 
 Mappings:
   RegionMap:
@@ -170,10 +173,10 @@ Mappings:
     us-west-1:      {CodeBucket: aws-managed-cost-intelligence-dashboards-us-west-1 }
     us-west-2:      {CodeBucket: aws-managed-cost-intelligence-dashboards-us-west-2 }
   StepFunctionCode:
-    main-state-machine:           {TemplatePath: cfn/data-collection/v3.14.12/source/step-functions/main-state-machine.json}
-    crawler-state-machine:        {TemplatePath: cfn/data-collection/v3.14.12/source/step-functions/crawler-state-machine.json}
-    standalone-state-machine:     {TemplatePath: cfn/data-collection/v3.14.12/source/step-functions/standalone-state-machine.json}
-    health-detail-state-machine:  {TemplatePath: cfn/data-collection/v3.14.12/source/step-functions/health-detail-state-machine.json}
+    main-state-machine:           {TemplatePath: cfn/data-collection/v3.14.13/source/step-functions/main-state-machine.json}
+    crawler-state-machine:        {TemplatePath: cfn/data-collection/v3.14.13/source/step-functions/crawler-state-machine.json}
+    standalone-state-machine:     {TemplatePath: cfn/data-collection/v3.14.13/source/step-functions/standalone-state-machine.json}
+    health-detail-state-machine:  {TemplatePath: cfn/data-collection/v3.14.13/source/step-functions/health-detail-state-machine.json}
 
 Parameters:
   DestinationBucket:
@@ -225,7 +228,7 @@ Parameters:
     Default: ""
   IncludeTAModule:
     Type: String
-    Description: Collects AWS Trusted Advisor recommendations data
+    Description: "Collects AWS Trusted Advisor recommendations data (NOTE: requires AWS Business Support, AWS Enterprise Support, or AWS Unified Operations support plan)"
     AllowedValues: ['yes', 'no']
     Default: 'no'
   IncludeRightsizingModule:
@@ -304,7 +307,7 @@ Parameters:
     Default: 'no'
   IncludeHealthEventsModule:
     Type: String
-    Description: Collects AWS Health Events data
+    Description: "Collects AWS Health Events data (NOTE: requires AWS Business Support, AWS Enterprise Support, or AWS Unified Operations support plan and Organizational View for Health feature enabled)"
     AllowedValues: ['yes', 'no']
     Default: 'no'
   IncludeLicenseManagerModule:
@@ -314,7 +317,7 @@ Parameters:
     Default: 'no'
   IncludeQuickSightModule:
     Type: String
-    Description: Collects Amazon QuickSight users and groups details
+    Description: Collects Amazon Quick users and groups details
     AllowedValues: ['yes', 'no']
     Default: 'no'
   IncludeServiceQuotasModule:
@@ -334,12 +337,16 @@ Parameters:
    Default: 'no'
   IncludeKiroUserActivityModule:
     Type: String
-    Description: "Collects Kiro user activity report CSVs from customer-managed source buckets (pull-based). Customers apply a bucket policy granting read access to the collection Lambda role."
+    Description: "Collects Kiro user activity report CSVs from customer-managed source buckets (pull-based). Each source account applies a bucket policy that both grants the Kiro service write access to deliver reports and grants the collection Lambda role read access. See the BucketPolicyExample stack output. An SSE-KMS bucket also needs a key policy statement."
     AllowedValues: ['yes', 'no']
     Default: 'no'
   KiroSourceBuckets:
     Type: String
     Description: "Comma-separated list of S3 bucket names where Kiro writes user activity reports. Required if IncludeKiroUserActivityModule is yes. Example: my-kiro-bucket-111111111111,my-kiro-bucket-222222222222"
+    Default: ""
+  KiroSourceBucketsKmsKeyArns:
+    Type: String
+    Description: "Only needed if a Kiro source bucket is encrypted with a customer-managed KMS key (SSE-KMS). Comma-separated list of those key ARNs, no spaces. Leave empty for unencrypted or SSE-S3 (AES256) buckets. The key owner must also add the KmsKeyPolicyExample statement (Kiro module stack output) to the key policy. Keys may be in another account and Region."
     Default: ""
   IncludeBedrockModule:
     Type: String
@@ -365,14 +372,14 @@ Parameters:
     Description: Collects RDS operational details (e.g. pending maintenance) from your accounts. Requires the Inventory and Reference modules (enforced at deploy time).
     AllowedValues: ['yes', 'no']
     Default: 'no'
-  IncludeDevOpsAgentModule:
+  IncludeOpsAgentModule:
     Type: String
-    Description: Collects AWS DevOps Agent operational details (e.g. investigations, chats, journal records, tool calls) from your accounts. Stores truncated chat, finding and error text unless DevOpsAgentIncludeMessageText is no
+    Description: Collects AWS Ops Agent operational details (e.g. investigations, chats, journal records, tool calls) from your accounts. Stores truncated chat, finding and error text unless OpsAgentIncludeMessageText is no
     AllowedValues: ['yes', 'no']
     Default: 'no'
-  DevOpsAgentIncludeMessageText:
+  OpsAgentIncludeMessageText:
     Type: String
-    Description: "Used only when IncludeDevOpsAgentModule is yes. 'yes' stores truncated free text from the agent's journal (message previews, task, chat and finding titles, finding text, tool error messages), which is customer chat and incident content. 'no' writes those columns as null and keeps counts, statuses and identifiers."
+    Description: "Used only when IncludeOpsAgentModule is yes. 'yes' stores truncated free text from the agent's journal (message previews, task, chat and finding titles, finding text, tool error messages), which is customer chat and incident content. 'no' writes those columns as null and keeps counts, statuses and identifiers."
     AllowedValues: ['yes', 'no']
     Default: 'yes'
 Conditions:
@@ -402,7 +409,8 @@ Conditions:
   DeployIdentityCenterModule: !Equals [ !Ref IncludeIdentityCenterModule, "yes"]
   DeployBoto3Layer: !Or
     - !Condition DeployHealthEventsModule
-    - !Condition DeployDevOpsAgentModule
+    - !Condition DeployIncludeReferenceModule
+    - !Condition DeployOpsAgentModule
   DeployPricingModule: !Or
     - !Condition DeployInventoryCollectorModule
     - !Condition DeployRDSUtilizationModule
@@ -430,7 +438,7 @@ Conditions:
       - !Condition DeployEUCUtilizationModule
       - !Condition DeployComputeOptimizerModule
       - !Condition DeployIdentityCenterModule
-    - !Condition DeployDevOpsAgentModule
+    - !Condition DeployOpsAgentModule
   RegionsInScopeIsEmpty: !Equals
     - !Join [ '', !Split [ ' ', !Ref RegionsInScope  ] ] # remove spaces
     - ""
@@ -438,7 +446,7 @@ Conditions:
   NeedDataBucketsKms: !Not [ !Equals [ !Ref DataBucketsKmsKeysArns, "" ] ]
   DeployIncludeReferenceModule: !Equals [ !Ref IncludeReferenceModule, "yes"]
   DeployRDSModule: !Equals [ !Ref IncludeRDSModule, "yes"]
-  DeployDevOpsAgentModule: !Equals [ !Ref IncludeDevOpsAgentModule, "yes"]
+  DeployOpsAgentModule: !Equals [ !Ref IncludeOpsAgentModule, "yes"]
 
 Rules:
   # Guard: an enabled Kiro module must be given at least one source bucket.
@@ -1161,13 +1169,30 @@ Resources:
       Description: "Boto3 and Botocore libraries for Python"
       Content:
         S3Bucket: !If [ProdCFNTemplateUsed, !FindInMap [RegionMap, !Ref "AWS::Region", CodeBucket], !Ref CFNSourceBucket]
-        S3Key: "cfn/data-collection/v3.14.12/layers/boto3-layer.zip"
+        S3Key: "cfn/data-collection/v3.14.13/layers/boto3-layer.zip"
       CompatibleRuntimes:
-        - python3.10
         - python3.11
         - python3.12
         - python3.13
         - python3.14
+        - python3.15
+      CompatibleArchitectures:
+        - x86_64
+
+  CommonLayerVersion:
+    Type: AWS::Lambda::LayerVersion
+    Properties:
+      LayerName: !Sub "${ResourcePrefix}Common-Layer"
+      Description: "CID data collection common classes (data-collection/deploy/source/common)"
+      Content:
+        S3Bucket: !If [ProdCFNTemplateUsed, !FindInMap [RegionMap, !Ref "AWS::Region", CodeBucket], !Ref CFNSourceBucket]
+        S3Key: "cfn/data-collection/v3.14.13/layers/common-layer.zip"
+      CompatibleRuntimes:
+        - python3.11
+        - python3.12
+        - python3.13
+        - python3.14
+        - python3.15
       CompatibleArchitectures:
         - x86_64
 
@@ -1175,7 +1200,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployTAModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-trusted-advisor.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-trusted-advisor.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1197,7 +1222,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployRightsizingModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-cost-explorer-rightsizing.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-cost-explorer-rightsizing.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1218,7 +1243,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployCostAnomalyModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-cost-anomaly.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-cost-anomaly.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1240,7 +1265,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeploySupportCasesModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-support-cases.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-support-cases.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1261,7 +1286,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployBackupModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-backup.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-backup.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1282,7 +1307,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployInventoryCollectorModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-inventory.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-inventory.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1309,7 +1334,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployPricingModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-pricing.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-pricing.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1332,7 +1357,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployComputeOptimizerModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-compute-optimizer.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-compute-optimizer.yaml"
       Parameters:
         DestinationBucket: !Ref S3Bucket
         ManagementRoleName: !Sub "${ResourcePrefix}${ManagementAccountRole}"
@@ -1357,7 +1382,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployEcsChargebackModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-ecs-chargeback.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-ecs-chargeback.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1383,7 +1408,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployRDSUtilizationModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-rds-usage.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-rds-usage.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1409,7 +1434,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployEUCUtilizationModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-workspaces-metrics.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-workspaces-metrics.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1435,7 +1460,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployOrgDataModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-organization.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-organization.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1456,7 +1481,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployBudgetsModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-budgets.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-budgets.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1477,7 +1502,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployTransitGatewayModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-transit-gateway.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-transit-gateway.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1503,7 +1528,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployAWSFeedsModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-aws-feeds.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-aws-feeds.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1522,7 +1547,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployISVFeedsModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-isv-feeds.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-isv-feeds.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1540,7 +1565,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployHealthEventsModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-health-events.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-health-events.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1563,7 +1588,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployLicenseManagerModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-license-manager.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-license-manager.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1584,7 +1609,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployServiceQuotasModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-service-quotas.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-service-quotas.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1610,7 +1635,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployQuickSightModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-quicksight.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-quicksight.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1630,7 +1655,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployResilienceHubModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-resilience-hub.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-resilience-hub.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1655,7 +1680,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployMarketplaceModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-marketplace.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-marketplace.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1681,7 +1706,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployKiroUserActivityModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-kiro-user-activity.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-kiro-user-activity.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1691,12 +1716,13 @@ Resources:
         LambdaAnalyticsARN: !GetAtt LambdaAnalytics.Arn
         SchedulerExecutionRoleARN: !GetAtt SchedulerExecutionRole.Arn
         KiroSourceBuckets: !Ref KiroSourceBuckets
+        KiroSourceBucketsKmsKeyArns: !Ref KiroSourceBucketsKmsKeyArns
 
   BedrockModule:
     Type: AWS::CloudFormation::Stack
     Condition: DeployBedrockModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-bedrock.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-bedrock.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DestinationBucket: !Ref S3Bucket
@@ -1711,7 +1737,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployIdentityCenterModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-identity-center.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-identity-center.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1733,7 +1759,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployIncludeReferenceModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-reference.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-reference.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1752,12 +1778,13 @@ Resources:
             - RegionsInScopeIsEmpty
             - !Sub "${AWS::Region}"
             - !Join [ '', !Split [ ' ', !Ref RegionsInScope  ] ] # remove spaces
+        Boto3LayerArn: !Ref Boto3LayerVersion
 
   RDSModule:
     Type: AWS::CloudFormation::Stack
     Condition: DeployRDSModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-rds.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-rds.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1780,11 +1807,11 @@ Resources:
             - !Sub "${AWS::Region}"
             - !Join [ '', !Split [ ' ', !Ref RegionsInScope  ] ] # remove spaces
 
-  DevOpsAgentModule:
+  OpsAgentModule:
     Type: AWS::CloudFormation::Stack
-    Condition: DeployDevOpsAgentModule
+    Condition: DeployOpsAgentModule
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/module-devops-agent.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/module-ops-agent.yaml"
       Parameters:
         DatabaseName: !Ref DatabaseName
         DataBucketsKmsKeysArns: !Ref DataBucketsKmsKeysArns
@@ -1802,7 +1829,7 @@ Resources:
         SchedulerExecutionRoleARN: !GetAtt SchedulerExecutionRole.Arn
         LambdaManageGlueTableARN: !GetAtt LambdaManageGlueTable.Arn
         Boto3LayerArn: !Ref Boto3LayerVersion
-        IncludeMessageText: !Ref DevOpsAgentIncludeMessageText
+        IncludeMessageText: !Ref OpsAgentIncludeMessageText
         RegionsInScope:
           Fn::If:
             - RegionsInScopeIsEmpty
@@ -1813,7 +1840,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Condition: DeployAccountCollector
     Properties:
-      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.12/account-collector.yaml"
+      TemplateURL: !Sub "https://${CFNSourceBucket}.s3.${AWS::URLSuffix}/cfn/data-collection/v3.14.13/account-collector.yaml"
       Parameters:
         ManagementRoleName: !Sub "${ResourcePrefix}${ManagementAccountRole}"
         ManagementAccountID: !Ref ManagementAccountID
@@ -1890,3 +1917,8 @@ Outputs:
     Value: !Ref Boto3LayerVersion
     Export:
       Name: !Sub "${AWS::StackName}-Boto3LayerArn"
+  CommonLayerArn:
+    Description: "ARN of the CID common Lambda Layer"
+    Value: !Ref CommonLayerVersion
+    Export:
+      Name: !Sub "${AWS::StackName}-CommonLayerArn"
